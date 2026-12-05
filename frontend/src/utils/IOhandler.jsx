@@ -8,6 +8,7 @@ let intentionalClose = false;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
 let activeHandlers = null;
+let pendingSteps = [];
 
 export function closeWS() {
   intentionalClose = true;
@@ -40,6 +41,8 @@ function connectWS() {
     setActiveThoughts,
     setLastMessageThoughts,
     setActionText,
+    setActiveSteps,
+    setEngineOffline,
     setVoiceStatus,
     setSandboxStatus,
     setIntervention,
@@ -76,7 +79,10 @@ function connectWS() {
           if (setIsStreaming) setIsStreaming(true);
           if (setActiveThoughts) setActiveThoughts("");
           if (setActionText) setActionText("");
-          if (addMessage) addMessage("dot", "", "");
+          const stepsSnapshot = [...pendingSteps];
+          pendingSteps = [];
+          if (setActiveSteps) setActiveSteps([]);
+          if (addMessage) addMessage("dot", "", "", { steps: stepsSnapshot });
         } else if (type === "stream") {
           if (appendStreamChunk) appendStreamChunk(data);
         } else if (type === "stream_end") {
@@ -87,13 +93,16 @@ function connectWS() {
           if (setIsLoading) setIsLoading(false);
           if (setIsStreaming) setIsStreaming(false);
           if (setActionText) setActionText("");
+          const stepsSnapshot = [...pendingSteps];
+          pendingSteps = [];
+          if (setActiveSteps) setActiveSteps([]);
           setMessages((prev) => {
             const last = prev[prev.length - 1];
             if (last && last.role === "dot") {
               if (last.content === data) return prev;
-              return [...prev.slice(0, -1), { ...last, content: data, thoughts: "" }];
+              return [...prev.slice(0, -1), { ...last, content: data, thoughts: "", steps: last.steps?.length ? last.steps : stepsSnapshot }];
             }
-            return [...prev, { role: "dot", content: data, thoughts: "" }];
+            return [...prev, { role: "dot", content: data, thoughts: "", steps: stepsSnapshot }];
           });
         } else if (type === "agent_action") {
           if (setIsLoading) setIsLoading(true);
@@ -101,7 +110,40 @@ function connectWS() {
             ? data
             : data?.headline || data?.thought || (data?.tool_name ? `Executing ${data.tool_name}...` : "Thinking...");
           if (setActionText) setActionText(headline);
+          pendingSteps = [...pendingSteps, headline];
+          if (setActiveSteps) setActiveSteps(pendingSteps);
+        } else if (type === "error") {
+          if (setIsLoading) setIsLoading(false);
+          if (setIsStreaming) setIsStreaming(false);
+          if (setActionText) setActionText("");
+          const stepsSnapshot = [...pendingSteps];
+          pendingSteps = [];
+          if (setActiveSteps) setActiveSteps([]);
+          if (addMessage) {
+            addMessage("dot", typeof data === "string" ? data : "Agent encountered an error.", "", {
+              isError: true,
+              steps: stepsSnapshot,
+            });
+          }
+        } else if (type === "turn_cancelled") {
+          if (setIsLoading) setIsLoading(false);
+          if (setIsStreaming) setIsStreaming(false);
+          if (setActionText) setActionText("");
+          const stepsSnapshot = [...pendingSteps];
+          pendingSteps = [];
+          if (setActiveSteps) setActiveSteps([]);
+          if (addMessage) {
+            addMessage("dot", typeof data === "string" ? data : "Stopped by user.", "", {
+              isCancelled: true,
+              steps: stepsSnapshot,
+            });
+          }
+        } else if (type === "engine_offline") {
+          if (setEngineOffline) setEngineOffline(data || { message: "Local model server is offline." });
         } else if (type === "chat_cleared") {
+          pendingSteps = [];
+          if (setActiveSteps) setActiveSteps([]);
+          if (setEngineOffline) setEngineOffline(null);
           if (setMessages) setMessages([]);
           if (setActiveThoughts) setActiveThoughts("");
           if (setActionText) setActionText("");
@@ -195,10 +237,22 @@ export async function toDot(text, setIsLoading) {
       return;
     }
     if (setIsLoading) setIsLoading(true);
+    pendingSteps = [];
+    if (activeHandlers?.setActiveSteps) activeHandlers.setActiveSteps([]);
+    if (activeHandlers?.setEngineOffline) activeHandlers.setEngineOffline(null);
     ws.send(JSON.stringify(text));
   } catch (e) {
     console.error("[WS] Send error:", e);
     if (setIsLoading) setIsLoading(false);
+  }
+}
+
+export function cancelTurn() {
+  try {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "cancel_turn" }));
+  } catch (e) {
+    console.error("[WS] Cancel error:", e);
   }
 }
 

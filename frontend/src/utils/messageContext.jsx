@@ -9,6 +9,10 @@ export function MessageProvider({ children }) {
   const [isStreaming, setIsStreaming] = useState(false);
   const [activeThoughts, setActiveThoughts] = useState("");
   const [actionText, setActionText] = useState("");
+  const [activeSteps, setActiveSteps] = useState([]);
+  const [engineOffline, setEngineOffline] = useState(null);
+  const [showQuickActions, setShowQuickActions] = useState(false);
+  const [promptHistory, setPromptHistory] = useState([]);
   const [voiceStatus, setVoiceStatus] = useState("idle");
   const [sandboxStatus, setSandboxStatus] = useState("idle");
   const [intervention, setIntervention] = useState(null);
@@ -28,8 +32,14 @@ export function MessageProvider({ children }) {
     percentage: 6
   });
 
-  const addMessage = useCallback((role, content, thoughts = "") => {
-    setMessages((prev) => [...prev, { role, content, thoughts }]);
+  const addMessage = useCallback((role, content, thoughts = "", extra = {}) => {
+    setMessages((prev) => [...prev, { role, content, thoughts, ...extra }]);
+  }, []);
+
+  const addPromptHistory = useCallback((prompt) => {
+    const clean = (prompt || "").trim();
+    if (!clean) return;
+    setPromptHistory((prev) => [clean, ...prev.filter((p) => p !== clean)].slice(0, 20));
   }, []);
 
   const appendStreamChunk = useCallback((chunk) => {
@@ -66,6 +76,9 @@ export function MessageProvider({ children }) {
     setMessages([]);
     setActiveThoughts("");
     setActionText("");
+    setActiveSteps([]);
+    setEngineOffline(null);
+    setShowQuickActions(false);
     setIntervention(null);
     setClarification(null);
   }, []);
@@ -76,6 +89,10 @@ export function MessageProvider({ children }) {
     isStreaming, setIsStreaming,
     activeThoughts, setActiveThoughts,
     actionText, setActionText,
+    activeSteps, setActiveSteps,
+    engineOffline, setEngineOffline,
+    showQuickActions, setShowQuickActions,
+    promptHistory, addPromptHistory,
     voiceStatus, setVoiceStatus,
     sandboxStatus, setSandboxStatus,
     intervention, setIntervention,
@@ -87,7 +104,8 @@ export function MessageProvider({ children }) {
     tokenUsage, setTokenUsage,
   }), [
     messages, addMessage, appendStreamChunk, setLastMessageThoughts, clearChat,
-    isLoading, isStreaming, activeThoughts, actionText, voiceStatus, sandboxStatus,
+    isLoading, isStreaming, activeThoughts, actionText, activeSteps, engineOffline,
+    showQuickActions, promptHistory, addPromptHistory, voiceStatus, sandboxStatus,
     intervention, clarification, browserHeadless, activeModel, isCloudModel, wsConnected, tokenUsage,
   ]);
 

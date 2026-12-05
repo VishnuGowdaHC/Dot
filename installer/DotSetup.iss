@@ -2,7 +2,7 @@
 ; Generates a single-file Windows installer for Dot.
 
 #define MyAppName "Dot"
-#define MyAppVersion "3.0.3"
+#define MyAppVersion "3.0.4"
 #define MyAppPublisher "Dot"
 #define MyAppURL "https://github.com/VishnuGowdaHC/Dot"
 #define MyAppExeName "Dot.exe"

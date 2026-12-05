@@ -105,6 +105,20 @@ async def execute_turn_safely(websocket, text: str, session, client):
         return await intentRouter(websocket, text, session, client)
 
 
+async def cancel_active_turn() -> bool:
+    """Cancels the currently running agent turn task when requested by the user."""
+    global _active_turn_task
+    if _active_turn_task and not _active_turn_task.done():
+        _active_turn_task.cancel()
+        try:
+            await _active_turn_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        _active_turn_task = None
+        return True
+    return False
+
+
 def handle_voice_transcription(text: str) -> None:
     """Dispatches transcribed voice commands to the active session or app opener."""
     if not text:
@@ -1080,33 +1094,52 @@ async def websocket_endpoint(websocket: WebSocket):
                             "data": {"id": clarify_id, "resolved": resolved}
                         }))
                         continue
+                    elif msg_type == "cancel_turn":
+                        await cancel_active_turn()
+                        await websocket.send_text(json.dumps({
+                            "type": "turn_cancelled",
+                            "data": "Stopped by user."
+                        }))
+                        continue
 
-                # Execute turn through execute_turn_safely to prevent parallel collisions.
-                data = await execute_turn_safely(websocket, text, active_session, active_client)
-                if data:
-                    print(f"Processed input: {text}")
+                # Run turn in a background task so the WebSocket loop stays responsive to cancel/clarify frames.
+                async def _run_ws_turn(turn_text: str = text) -> None:
+                    try:
+                        data = await execute_turn_safely(websocket, turn_text, active_session, active_client)
+                        if data:
+                            print(f"Processed input: {turn_text}")
 
-                # Broadcast updated token telemetry after turn execution.
-                try:
-                    sys_text = f"<|think|> {get_system_prompt()}"
-                    sys_tokens = active_session.count_tokens(sys_text)
-                    hist_tokens = active_session.current_tokens
-                    total_tokens = sys_tokens + hist_tokens
-                    limit = active_session.context_size
-                    pct = round((total_tokens / limit) * 100, 1) if limit > 0 else 0
-                    await websocket.send_text(json.dumps({
-                        "type": "token_usage",
-                        "data": {
-                            "total_tokens": total_tokens,
-                            "context_limit": limit,
-                            "system_tokens": sys_tokens,
-                            "history_tokens": hist_tokens,
-                            "compaction_threshold": active_session.compaction_threshold,
-                            "percentage": pct,
-                        }
-                    }))
-                except Exception:
-                    pass
+                        try:
+                            sys_text = f"<|think|> {get_system_prompt()}"
+                            sys_tokens = active_session.count_tokens(sys_text)
+                            hist_tokens = active_session.current_tokens
+                            total_tokens = sys_tokens + hist_tokens
+                            limit = active_session.context_size
+                            pct = round((total_tokens / limit) * 100, 1) if limit > 0 else 0
+                            await websocket.send_text(json.dumps({
+                                "type": "token_usage",
+                                "data": {
+                                    "total_tokens": total_tokens,
+                                    "context_limit": limit,
+                                    "system_tokens": sys_tokens,
+                                    "history_tokens": hist_tokens,
+                                    "compaction_threshold": active_session.compaction_threshold,
+                                    "percentage": pct,
+                                }
+                            }))
+                        except Exception:
+                            pass
+                    except asyncio.CancelledError:
+                        print("[Turn Dispatcher] Active turn cancelled by user.")
+                    except Exception as router_err:
+                        print(f"[INTERNAL ROUTER ERROR]: {router_err}")
+                        traceback.print_exc()
+                        try:
+                            await websocket.send_text(json.dumps({"type": "error", "data": f"Agent loop error: {router_err}"}))
+                        except Exception:
+                            pass
+
+                asyncio.create_task(_run_ws_turn())
 
             except Exception as router_err:
                 print(f"[INTERNAL ROUTER ERROR]: {router_err}")

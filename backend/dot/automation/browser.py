@@ -38,6 +38,19 @@ def _is_port_open(port: int = 9222, host: str = "127.0.0.1", timeout: float = 0.
         return False
 
 
+def _is_cdp_ready(port: int = 9222, host: str = "127.0.0.1", timeout: float = 0.3) -> bool:
+    """Verifies that Chrome CDP HTTP /json/version responds with a debugger URL."""
+    if not _is_port_open(port, host=host, timeout=0.05):
+        return False
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"http://{host}:{port}/json/version", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return bool(data.get("webSocketDebuggerUrl"))
+    except Exception:
+        return False
+
+
 def find_chrome_executable() -> Optional[str]:
     """Finds the local Google Chrome executable on Windows."""
     candidates = [
@@ -53,7 +66,7 @@ def find_chrome_executable() -> Optional[str]:
 
 def ensure_clean_chrome_cdp(port: int = 9222, profile_dir: Optional[Path] = None) -> bool:
     """Starts real Chrome without automation flags on the CDP port when available."""
-    if _is_port_open(port):
+    if _is_cdp_ready(port):
         return True
 
     chrome_exe = find_chrome_executable()
@@ -84,12 +97,12 @@ def ensure_clean_chrome_cdp(port: int = 9222, profile_dir: Optional[Path] = None
     except Exception:
         return False
 
-    deadline = time.time() + 3.0
+    deadline = time.time() + 4.0
     while time.time() < deadline:
-        if _is_port_open(port):
+        if _is_cdp_ready(port):
             return True
-        time.sleep(0.1)
-    return _is_port_open(port)
+        time.sleep(0.15)
+    return _is_cdp_ready(port)
 
 mcp = FastMCP(name="Dot Browser Automation")
 

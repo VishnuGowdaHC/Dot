@@ -507,7 +507,10 @@ async def execute_mcp_tool(active_client: Client, tool_service: str, tool_name: 
                 "error": "Browser connection reset. The background browser session has restarted. Please retry your request."
             }
         elif (tool_service == "browser" or resolved_name.startswith("agent_browser_")) and any(
-            m in err_msg.lower() for m in ("unknown tool", "not found", "does not exist")
+            m in err_msg.lower() for m in (
+                "unknown tool", "not found", "does not exist",
+                "cdp connection failed", "all cdp discovery methods failed",
+            )
         ):
             import dot.automation.browser as browser_mod
             if resolved_name == "agent_browser_open":

@@ -68,6 +68,7 @@ const markdownComponents = {
 
 const MessageItem = memo(function MessageItem({ msg }) {
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
 
   if (msg.role === "user") {
     return (
@@ -87,8 +88,14 @@ const MessageItem = memo(function MessageItem({ msg }) {
       .catch(() => {});
   };
 
+  const bubbleClass = msg.isError
+    ? "bg-rose-950/35 border-rose-500/40 text-rose-100"
+    : msg.isCancelled
+    ? "bg-amber-950/25 border-amber-500/35 text-amber-100"
+    : "bg-[#18181b] border-white/8 text-zinc-200";
+
   return (
-    <div className="group relative self-start max-w-[90%] bg-[#18181b] border border-white/8 text-zinc-200 px-3.5 py-2.5 rounded-2xl rounded-bl-sm text-[12px] leading-relaxed font-sans break-words">
+    <div className={`group relative self-start max-w-[90%] border px-3.5 py-2.5 rounded-2xl rounded-bl-sm text-[12px] leading-relaxed font-sans break-words ${bubbleClass}`}>
       {msg.content && (
         <button
           type="button"
@@ -98,6 +105,25 @@ const MessageItem = memo(function MessageItem({ msg }) {
         >
           {copiedMsg ? "Copied" : "Copy"}
         </button>
+      )}
+      {Array.isArray(msg.steps) && msg.steps.length > 0 && (
+        <div className="mb-1.5">
+          <button
+            type="button"
+            onClick={() => setStepsOpen(!stepsOpen)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-800/80 hover:bg-zinc-700/80 border border-white/10 text-[10px] font-mono text-zinc-300 cursor-pointer"
+          >
+            <span>{stepsOpen ? "▾" : "▸"}</span>
+            <span>Steps ({msg.steps.length})</span>
+          </button>
+          {stepsOpen && (
+            <ul className="mt-1.5 pl-2 border-l border-zinc-700 space-y-0.5 text-[10px] font-mono text-zinc-400">
+              {msg.steps.map((s, idx) => (
+                <li key={idx}>{idx + 1}. {s}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       <div className="prose prose-invert max-w-none text-[12px] leading-relaxed">
         <ReactMarkdown

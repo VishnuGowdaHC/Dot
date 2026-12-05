@@ -55,6 +55,10 @@ async def reAct_loop(
             try:
                 raw = await async_llm(prompt, schema=schema, system_prompt=sys_prompt)
             except Exception as llm_err:
+                await send_ws_event(websocket, {
+                    "type": "engine_offline",
+                    "data": {"message": f"Connection to the local model server failed: {llm_err}."},
+                })
                 return await finish_turn(f"Connection to the local model server failed: {llm_err}.")
 
             dur_ms = round((time.time() - llm_start) * 1000)

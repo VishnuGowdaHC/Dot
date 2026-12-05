@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useMessage } from "./utils/messageContext";
-import { initWS, closeWS, toDot, sendClarification } from "./utils/IOhandler";
+import { initWS, closeWS, toDot, cancelTurn, sendClarification } from "./utils/IOhandler";
 import {
   dockWindow,
   updateNativeWindowSize,
@@ -42,6 +42,13 @@ export default function App() {
     setLastMessageThoughts,
     actionText,
     setActionText,
+    setActiveSteps,
+    engineOffline,
+    setEngineOffline,
+    showQuickActions,
+    setShowQuickActions,
+    promptHistory,
+    addPromptHistory,
     voiceStatus,
     setVoiceStatus,
     sandboxStatus,
@@ -64,7 +71,7 @@ export default function App() {
 
   const windowMode = isSettingsOpen
     ? "settings"
-    : messages.length > 0 || Boolean(intervention) || Boolean(clarification)
+    : messages.length > 0 || showQuickActions || Boolean(intervention) || Boolean(clarification)
       ? "chat"
       : "idle";
   const shellHeight = windowMode === "settings" ? 530 : windowMode === "chat" ? 430 : 154;
@@ -109,11 +116,15 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Global keyboard shortcuts: Esc closes settings, Ctrl+L clears chat.
+  // Global keyboard shortcuts: Esc closes settings or cancels turn, Ctrl+L clears chat.
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === "Escape" && isSettingsOpen) {
-        setIsSettingsOpen(false);
+      if (e.key === "Escape") {
+        if (isSettingsOpen) {
+          setIsSettingsOpen(false);
+        } else if (isLoading || isStreaming) {
+          cancelTurn();
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
         e.preventDefault();
         clearChat();
@@ -121,7 +132,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isSettingsOpen, clearChat]);
+  }, [isSettingsOpen, isLoading, isStreaming, clearChat]);
 
   // Initialize WebSocket and native Neutralino window
   useEffect(() => {
@@ -134,6 +145,8 @@ export default function App() {
       setActiveThoughts,
       setLastMessageThoughts,
       setActionText,
+      setActiveSteps,
+      setEngineOffline,
       setVoiceStatus,
       setSandboxStatus,
       setIntervention,
@@ -180,6 +193,8 @@ export default function App() {
     setActiveThoughts,
     setLastMessageThoughts,
     setActionText,
+    setActiveSteps,
+    setEngineOffline,
     setVoiceStatus,
     setSandboxStatus,
     setIntervention,
@@ -198,18 +213,6 @@ export default function App() {
     prevWindowModeRef.current = windowMode;
     updateNativeWindowSize(windowMode);
   }, [windowMode]);
-
-  // Keyboard shortcuts (Ctrl+L for clear chat)
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
-        e.preventDefault();
-        clearChat();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [clearChat]);
 
   // Handle user response to clarification pause
   const handleClarifyAnswer = useCallback(
@@ -237,11 +240,13 @@ export default function App() {
       if (isLoading) return;
 
       addMessage("user", prompt);
+      addPromptHistory(prompt);
+      setShowQuickActions(false);
       setIsLoading(true);
 
       await toDot(prompt, setIsLoading);
     },
-    [isLoading, addMessage, setIsLoading, clarification, handleClarifyAnswer]
+    [isLoading, addMessage, addPromptHistory, setShowQuickActions, setIsLoading, clarification, handleClarifyAnswer]
   );
 
   const handleToggleBrowser = async () => {
@@ -391,7 +396,7 @@ export default function App() {
               <ThinkingPill actionText={actionText || "Thinking..."} />
             )}
 
-            {/* Active Voice Recording Banner */}
+            {/* Active Voice Recording / Transcribing Banner */}
             {voiceStatus === "recording" && (
               <div className="px-4 py-0.5 z-10 select-none">
                 <div className="bg-zinc-900 border border-white/20 text-white px-2.5 py-1 rounded-xl text-[11px] font-mono flex items-center justify-between animate-pulse">
@@ -402,6 +407,47 @@ export default function App() {
                       Alt
                     </kbd>
                   </span>
+                </div>
+              </div>
+            )}
+            {voiceStatus === "transcribing" && (
+              <div className="px-4 py-0.5 z-10 select-none">
+                <div className="bg-amber-950/85 border border-amber-500/40 text-amber-200 px-2.5 py-1 rounded-xl text-[11px] font-mono flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 border-2 border-amber-300/30 border-t-amber-300 rounded-full animate-spin" />
+                  <span>Transcribing audio...</span>
+                </div>
+              </div>
+            )}
+
+            {engineOffline && (
+              <div className="px-4 py-1 z-20 select-none">
+                <div className="bg-rose-950/90 border border-rose-500/40 text-rose-200 px-3 py-1.5 rounded-xl text-[10.5px] font-mono flex items-center justify-between gap-2 shadow-sm">
+                  <span className="truncate">Local model server offline</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setEngineOffline(null);
+                        try {
+                          await fetch("http://localhost:3000/api/engine/start", { method: "POST" });
+                        } catch {}
+                      }}
+                      className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[9.5px] cursor-pointer"
+                    >
+                      Start Engine
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEngineOffline(null);
+                        setSettingsInitialTab("model");
+                        setIsSettingsOpen(true);
+                      }}
+                      className="px-2 py-0.5 rounded bg-zinc-700 hover:bg-zinc-600 text-white text-[9.5px] cursor-pointer"
+                    >
+                      Settings
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -486,14 +532,23 @@ export default function App() {
                   setSettingsInitialTab("model");
                   setIsSettingsOpen(true);
                 }}
+                onModelSwitched={(modelName, cloudFlag) => {
+                  setActiveModel(modelName);
+                  setIsCloudModel(cloudFlag);
+                }}
+                showQuickActions={showQuickActions}
+                onToggleQuickActions={() => setShowQuickActions((prev) => !prev)}
                 hopTelemetry={hopTelemetry}
               />
               <InputPill
                 inputRef={inputRef}
                 onSend={handleSendPrompt}
+                onCancel={cancelTurn}
+                isRunning={isLoading || isStreaming}
                 voiceStatus={voiceStatus}
                 disabled={isLoading && !clarification}
                 placeholder={clarification ? "Type reply to clarify..." : undefined}
+                promptHistory={promptHistory}
               />
             </div>
           </div>
